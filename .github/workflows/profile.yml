@@ -1,0 +1,59 @@
+# Refreshes the live stat cards (assets/generated) and the contribution snake (output branch) every day.
+name: Refresh profile
+
+on:
+  schedule:
+    - cron: "23 4 * * *" # daily, 04:23 UTC
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "assets/generated/**"
+
+permissions:
+  contents: write
+
+jobs:
+  stats:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build stat cards
+        run: python3 scripts/update_stats.py --user "${{ github.repository_owner }}"
+        env:
+          # Optional: add a PROFILE_TOKEN secret (classic PAT, read:user) to include private contributions
+          GITHUB_TOKEN: ${{ secrets.PROFILE_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Commit cards
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/generated
+          if git diff --staged --quiet; then
+            echo "No changes"
+          else
+            git commit -m "chore: refresh stat cards"
+            git push
+          fi
+
+  snake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Generate contribution snake
+        uses: Platane/snk/svg-only@v3
+        with:
+          github_user_name: ${{ github.repository_owner }}
+          outputs: |
+            dist/snake-dark.svg?color_snake=#FFFFFF&color_dots=#161B22,#3D3D3D,#6E6E6E,#A6A6A6,#FFFFFF
+            dist/snake-light.svg?color_snake=#000000&color_dots=#EBEDF0,#C4C4C4,#8C8C8C,#555555,#000000
+
+      - name: Push snake to the output branch
+        uses: crazy-max/ghaction-github-pages@v3.1.0
+        with:
+          target_branch: output
+          build_dir: dist
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
